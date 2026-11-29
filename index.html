@@ -1316,16 +1316,15 @@ function renderTrend(){
   }
   let lines='',dots='';
   list.forEach(s=>{
-    const pts=dates.map(d=>({d,v:data[s.id][d]||0}));
-    const segs=[];let cur=[];
-    pts.forEach((p,i)=>{const gap=i>0&&(Date.parse(p.d)-Date.parse(pts[i-1].d))/864e5>1.5;if(gap){segs.push(cur);cur=[]}cur.push([X(p.d),Y(p.v)])});
-    segs.push(cur);
-    const path=segs.map(smoothPath).join(' ');
-    lines+=`<path d="${path}" fill="none" style="stroke:${s.color}" stroke-width="${S.param==='total'?2.6:2}" stroke-linejoin="round"/>`;
-    pts.forEach(p=>{
-      const inR=p.d>=F.from&&p.d<=F.to,bound=p.d===F.from||p.d===F.to;
-      const z=bound?10:(dates.length>40?4:7);
-      dots+=`<rect x="${X(p.d)-z/2}" y="${Y(p.v)-z/2}" width="${z}" height="${z}" style="fill:${inR?s.color:'var(--surface)'};stroke:${s.color}" stroke-width="2"/>`;
+    /* one continuous line through every point (monthly and daily alike), straight segments so values are not overshot */
+    const pts=dates.map(d=>({d,v:data[s.id][d]||0})),xy=pts.map(p=>[X(p.d),Y(p.v)]);
+    const path=xy.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join(' ');
+    if(S.param==='total'&&xy.length>1)lines+=`<path d="${path} L${xy[xy.length-1][0].toFixed(1)} ${H-m.b} L${xy[0][0].toFixed(1)} ${H-m.b} Z" style="fill:${s.color};opacity:.10"/>`;
+    lines+=`<path d="${path}" fill="none" style="stroke:${s.color}" stroke-width="${S.param==='total'?2.6:2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    pts.forEach((p,i)=>{
+      const bound=p.d===F.from||p.d===F.to,foc=p.d===S.focus;
+      if(bound||foc)dots+=`<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="${bound?5:4.5}" style="fill:${bound?s.color:'var(--surface)'};stroke:${s.color}" stroke-width="2.2"/>`;
+      else if(dates.length<=31)dots+=`<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="2.6" style="fill:${s.color}"/>`;
     });
   });
   const focus=S.focus&&dates.includes(S.focus)?S.focus:(dates.includes(F.to)?F.to:dates[dates.length-1]);
@@ -2663,7 +2662,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-11-26.1';
+const APP_VERSION='2026-11-29.1';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
