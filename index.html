@@ -149,7 +149,7 @@ h1,h2,h3{margin:0}
 .leg i{width:9px;height:9px;border-radius:50%;display:inline-block}
 .readout{margin-top:10px;background:var(--surface-2);border:1px solid var(--line-2);border-radius:9px;padding:9px 12px;font-size:12.5px}
 .readout b{font-weight:600}
-.readout .rrow{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:2px 0}
+.readout .rrow{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:2px 0}.readout .rrow .mute{color:var(--ink-3);font-size:12px;margin-left:6px;font-family:var(--mono)}
 .readout .rrow span:first-child{display:inline-flex;gap:6px;align-items:center;min-width:0}
 .readout .rrow span:first-child i{width:8px;height:8px;border-radius:50%;flex:none}
 .hint{font-size:12px;color:var(--ink-3);margin-top:8px}
@@ -714,6 +714,7 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
         <button class="seg-btn" type="button" data-trend-param="gate" aria-pressed="false">Gate</button>
         <button class="seg-btn" type="button" data-trend-param="type" aria-pressed="false">Service</button>
         <button class="seg-btn" type="button" data-trend-param="isp" aria-pressed="false">ISP</button>
+        <button class="seg-btn" type="button" data-trend-param="ie" aria-pressed="false">ITPC/EL</button>
       </div>
       <div class="seg" role="group" aria-label="Period">
         <button class="seg-btn" type="button" data-trend-period="all" aria-pressed="true">All</button>
@@ -1281,12 +1282,15 @@ function renderTrend(){
   if(!dates.length)return;
   $$('[data-trend-param]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.trendParam===S.param));
   $$('[data-trend-period]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.trendPeriod===S.period));
-  const names={total:'Total capacity',gate:'Capacity by gate',type:'Capacity by service',isp:'Capacity by top ISPs'};
+  const names={total:'Total capacity',gate:'Capacity by gate',type:'Capacity by service',isp:'Capacity by top ISPs',ie:'ITPC vs EarthLink capacity'};
   $('#trendTitle').textContent=names[S.param]+' over time';
   const W=Math.max(280,Math.floor(box.clientWidth||340)),H=W<500?230:270,m={l:48,r:14,t:14,b:30};
   let list=[];
   const key=S.param==='gate'?'g':S.param==='type'?'t':'i';
+  /* ITPC/EL: EL = EARTHLINK (and "National Project" in the older gate-total data); ITPC = everything else */
+  const isEL=r=>/earth\s*link/i.test(r.i)||/^national project$/i.test(r.i);
   if(S.param==='total')list=[{id:'total',label:'Total',color:'var(--accent)'}];
+  else if(S.param==='ie')list=[{id:'ITPC',label:'ITPC',color:'var(--accent)'},{id:'EL',label:'EarthLink (EL)',color:'#E8590C'}];
   else{
     const tm=new Map();
     for(const r of R)if(dates.includes(r.d)&&match(r,['date']))tm.set(r[key],(tm.get(r[key])||0)+r.c);
@@ -1297,6 +1301,7 @@ function renderTrend(){
   for(const d of dates){
     const rows=R.filter(r=>r.d===d&&match(r,['date']));
     if(S.param==='total'){const v=sum(rows);data.total[d]=v;mx=Math.max(mx,v);mn=Math.min(mn,v)}
+    else if(S.param==='ie'){let e=0,t=0;for(const r of rows){t+=r.c;if(isEL(r))e+=r.c}data.EL[d]=e;data.ITPC[d]=t-e;mx=Math.max(mx,e,t-e);mn=Math.min(mn,e,t-e)}
     else{const gp=group(rows,key);list.forEach(s=>{const v=gp.get(s.id)||0;data[s.id][d]=v;mx=Math.max(mx,v);mn=Math.min(mn,v)})}
   }
   if(mn===Infinity)mn=0;
@@ -1341,7 +1346,8 @@ function renderTrend(){
   ro.innerHTML=`<b>${dfull(focus)}</b>`+list.map(s=>{
     const v=data[s.id][focus]||0,pv=pd?data[s.id][pd]||0:null;
     const df=pv==null?'':`<span class="num ${v-pv>0?'up':v-pv<0?'dn':''}">${v-pv>=0?'+':'&minus;'}${fmtN(Math.abs(v-pv))}</span>`;
-    return `<div class="rrow"><span><i style="background:${s.color}"></i>${esc(s.label)}</span><span class="num">${rate(v)} ${df}</span></div>`;
+    const sh=S.param==='ie'?(()=>{const T=list.reduce((a,x)=>a+(data[x.id][focus]||0),0);return T?` <span class="mute">${(v/T*100).toFixed(1)}%</span>`:''})():'';
+    return `<div class="rrow"><span><i style="background:${s.color}"></i>${esc(s.label)}${sh}</span><span class="num">${rate(v)} ${df}</span></div>`;
   }).join('');
 }
 function dateFromX(clientX){
@@ -2662,7 +2668,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-11-29.1';
+const APP_VERSION='2026-11-29.2';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
