@@ -1846,7 +1846,8 @@ function parseDaily(aoa){
     const first=clean(row[idx]);
     if(first==='Gate'){off=idx;continue}
     if(/^Total QoS|^Note:/i.test(first))continue;
-    const nn=row.filter(c=>c!=null&&c!=='').length;
+    /* a merged title row (filled across its merge) still counts as one cell: count distinct values */
+    const nn=new Set(row.filter(c=>c!=null&&c!=='').map(c=>String(c).trim())).size;
     if(nn===1){section=first.replace(/_\s*\d+\w*\s+of\s+\w+_?\s*\d{4}\s*$/i,'').trim();continue}
     if(off==null)continue;
     const cap=row[off+3];if(typeof cap!=='number'||!isFinite(cap)||row[off+2]==null)continue;
@@ -2693,7 +2694,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-12-02.1';
+const APP_VERSION='2026-12-02.2';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
