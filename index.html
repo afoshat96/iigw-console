@@ -1551,6 +1551,7 @@ function adjApply(id,sign){
   $('#'+id).value=nv;inp.value='';adjNote(id);inp.focus();
 }
 
+const cleanSecName=x=>String(x).replace(/_[^_]*_?\s*\d{4}\s*$/,'').trim();
 /* writes */
 function nextDay(d){const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+1);return t.toISOString().slice(0,10)}
 function openNewDay(){
@@ -1576,6 +1577,30 @@ async function guard(fn,okMsg){
   try{await fn();if(okMsg)toast(okMsg);return true}
   catch(e){toast('Could not save'+(e&&e.code?' ('+e.code+')':'')+'. Check your connection and try again.');return false}
 }
+/* a new record joins the section of the same company + service type on that day (the export groups by section),
+   placed after the same gate's rows there, so it comes out inside that company's block instead of a separate one */
+const normK=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function recSection(rows,r){
+  const same=rows.filter(x=>x.s&&!/manual/i.test(x.s)&&normK(x.i)===normK(r.i)&&normK(x.t)===normK(r.t));
+  if(same.length){
+    const secs=[...new Set(same.map(x=>x.s))],ik=normK(r.i).replace(/^al/,'');
+    const named=secs.filter(sc=>normK(sc).includes(ik)&&!/temp/i.test(sc));
+    const pick=named.length?named:secs.filter(sc=>!/temp/i.test(sc));
+    const pool=pick.length?pick:secs;
+    return pool.sort((a,b)=>same.filter(x=>x.s===b).length-same.filter(x=>x.s===a).length)[0];
+  }
+  const byIsp=rows.find(x=>x.s&&!/manual/i.test(x.s)&&normK(x.i)===normK(r.i)&&normK(x.s).includes(normK(r.t)));
+  if(byIsp)return byIsp.s;
+  const anyIsp=rows.find(x=>x.s&&!/manual/i.test(x.s)&&normK(x.i)===normK(r.i));
+  return anyIsp?anyIsp.s:(r.i+r.t);
+}
+function placeRecord(rows,r){
+  const sec=recSection(rows,r),row={...r,s:sec};
+  let at=-1;rows.forEach((x,k)=>{if(x.s===sec&&x.g===r.g)at=k});
+  if(at<0)rows.forEach((x,k)=>{if(x.s===sec)at=k});
+  if(at<0)rows.push(row);else rows.splice(at+1,0,row);
+  return sec;
+}
 async function saveRecord(){
   const mode=$('#recMode').value,raw=$('#mCap').value,cap=+raw;
   if(raw===''||!isFinite(cap)){toast('Enter the capacity in Mb/s');return}
@@ -1587,8 +1612,8 @@ async function saveRecord(){
   }else{
     const d=$('#mDate').value,g=clean($('#mGate').value).toUpperCase(),i=clean($('#mIsp').value),v=clean($('#mVia').value),t=clean($('#mType').value).toUpperCase();
     if(!d||!g||!i||!t){toast('Fill in date, gate, ISP and service');return}
-    const rows=cloneRows(d);rows.push({g,s:'MANUAL ENTRY',i,v,t,c:cap});
-    if(await guard(()=>saveDay(d,rows),'Record added'))closeSheets();
+    const rows=cloneRows(d),sec=placeRecord(rows,{g,i,v,t,c:cap});
+    if(await guard(()=>saveDay(d,rows),'Record added to '+cleanSecName(sec)))closeSheets();
   }
 }
 async function deleteRecord(key){
@@ -2668,7 +2693,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-11-29.2';
+const APP_VERSION='2026-12-02.1';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
