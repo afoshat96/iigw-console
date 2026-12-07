@@ -817,10 +817,13 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
   <form id="recForm" class="sh-body" onsubmit="return false">
     <input type="hidden" id="recMode"><input type="hidden" id="recKey">
     <div class="field" id="fDate"><label for="mDate">Date</label><input type="date" id="mDate"></div>
-    <div class="field"><label for="mGate">Gate</label><input type="text" id="mGate" placeholder="KIR, MSL, BDR" autocapitalize="characters"></div>
-    <div class="field"><label for="mIsp">ISP</label><input type="text" id="mIsp" placeholder="EARTHLINK, HORIZON"></div>
-    <div class="field"><label for="mVia">Upstream (leave blank for Direct)</label><input type="text" id="mVia" placeholder="TAURUS"></div>
-    <div class="field"><label for="mType">Service type (include FREE if it is a free service)</label><input type="text" id="mType" placeholder="FTTH, WIFI, BTB"></div>
+    <div class="field"><label for="mGate">Gate</label><input type="text" id="mGate" placeholder="KIR, MSL, BDR" autocapitalize="characters" list="dlGate" autocomplete="off"><datalist id="dlGate"></datalist></div>
+    <div class="field"><label for="mIsp">ISP</label><input type="text" id="mIsp" placeholder="EARTHLINK, HORIZON" list="dlIsp" autocomplete="off"><datalist id="dlIsp"></datalist></div>
+    <div class="field"><label for="mVia">Upstream (leave blank for Direct)</label><input type="text" id="mVia" placeholder="TAURUS" list="dlVia" autocomplete="off"><datalist id="dlVia"></datalist></div>
+    <div class="field"><label for="mType">Service type (include FREE if it is a free service)</label><input type="text" id="mType" placeholder="FTTH, WIFI, BTB" list="dlType" autocomplete="off"><datalist id="dlType"></datalist></div>
+    <div class="field" id="fSec"><label for="mSec">Section (where the record goes in the export)</label><select id="mSec"></select>
+      <input type="text" id="mSecNew" placeholder="New section name, e.g. EARTHLINK FTTH" autocomplete="off" hidden style="margin-top:6px">
+      <span class="adj-note" id="mSecNote"></span></div>
     <div class="field"><label for="mCap">Capacity (Mb/s)</label><input type="number" step="any" inputmode="decimal" id="mCap"><div class="adj" data-adj-box="mCap" hidden><span class="adj-l">Add or subtract</span><div class="adj-row"><button class="btn small adj-b" type="button" data-adj="-" data-adj-for="mCap" aria-label="Subtract">&minus;</button><input type="number" step="any" min="0" inputmode="decimal" class="adj-in" data-adj-in="mCap" placeholder="Amount" aria-label="Amount to add or subtract"><button class="btn small adj-b" type="button" data-adj="+" data-adj-for="mCap" aria-label="Add">+</button></div><span class="adj-note" data-adj-note="mCap"></span></div></div>
   </form>
   <div class="sh-foot"><span></span><button class="btn primary" id="saveRecord" type="button">Save</button></div>
@@ -1526,8 +1529,10 @@ function openRecord(mode,r){
   }else{
     adjSetup('mCap',null);
     $('#recKey').value='';$('#mDate').value=F.to||DATES[DATES.length-1]||'';
-    ['mGate','mIsp','mVia','mType','mCap'].forEach(id=>{$('#'+id).value=''});
+    ['mGate','mIsp','mVia','mType','mCap','mSecNew'].forEach(id=>{$('#'+id).value=''});
+    recSuggest(true);
   }
+  $('#fSec').hidden=ro;
 }
 
 /* add/subtract on an existing number: the field keeps the final value; the note shows was -> now */
@@ -1594,12 +1599,37 @@ function recSection(rows,r){
   const anyIsp=rows.find(x=>x.s&&!/manual/i.test(x.s)&&normK(x.i)===normK(r.i));
   return anyIsp?anyIsp.s:(r.i+r.t);
 }
-function placeRecord(rows,r){
-  const sec=recSection(rows,r),row={...r,s:sec};
+function placeRecord(rows,r,force){
+  const sec=force||recSection(rows,r),row={...r,s:sec};
   let at=-1;rows.forEach((x,k)=>{if(x.s===sec&&x.g===r.g)at=k});
   if(at<0)rows.forEach((x,k)=>{if(x.s===sec)at=k});
   if(at<0)rows.push(row);else rows.splice(at+1,0,row);
   return sec;
+}
+/* New record: suggestions from the chosen day's data, and the section it will go into */
+function recRowsFor(){const d=$('#mDate').value;const base=DAYS[d]?d:(DATES.filter(x=>x<=d).pop()||DATES[DATES.length-1]);return base&&DAYS[base]?(DAYS[base].rows||DAYS[base]):[]}
+const byFreq=arr=>{const m=new Map();arr.filter(Boolean).forEach(x=>m.set(x,(m.get(x)||0)+1));return [...m.entries()].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(b[0])).map(x=>x[0])};
+const optList=a=>a.map(x=>`<option value="${esc(x)}">`).join('');
+function canonical(list,v){const k=normK(v);return list.find(x=>normK(x)===k)||v}
+function recSuggest(reset){
+  if($('#recMode').value!=='new')return;
+  const rows=recRowsFor(),isp=clean($('#mIsp').value),ik=normK(isp),mine=ik?rows.filter(r=>normK(r.i)===ik):[];
+  $('#dlGate').innerHTML=optList(byFreq(rows.map(r=>r.g)));
+  $('#dlIsp').innerHTML=optList(byFreq(rows.map(r=>r.i)));
+  $('#dlVia').innerHTML=optList(byFreq((mine.length?mine:rows).map(r=>r.v)));
+  $('#dlType').innerHTML=optList(byFreq((mine.length?mine:rows).map(r=>r.t)));
+  recSecUpdate(reset);
+}
+function recSecUpdate(reset){
+  const rows=recRowsFor(),sel=$('#mSec'),prev=reset?'__auto':sel.value||'__auto';
+  const i=clean($('#mIsp').value),t=clean($('#mType').value).toUpperCase(),secs=byFreq(rows.map(r=>r.s)).filter(x=>!/manual/i.test(x));
+  const order=[...new Set(rows.map(r=>r.s).filter(x=>x&&!/manual/i.test(x)))];
+  const auto=i&&t?recSection(rows,{i,t}):'';
+  sel.innerHTML=`<option value="__auto">${auto?'Automatic: '+esc(auto):'Automatic (fill ISP and service first)'}</option>`+order.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')+'<option value="__new">+ New section…</option>';
+  sel.value=[...sel.options].some(o=>o.value===prev)?prev:'__auto';
+  const isNew=sel.value==='__new';$('#mSecNew').hidden=!isNew;
+  const same=i&&t?rows.filter(r=>normK(r.i)===normK(i)&&normK(r.t)===normK(t)).length:0;
+  $('#mSecNote').textContent=isNew?'The record starts a new block in the export.':sel.value==='__auto'?(auto?(same?`Goes with ${same} other ${i} ${t} record${same>1?'s':''}.`:`No ${i} ${t} yet; it joins the closest section.`):''):'Goes into the section you picked.';
 }
 async function saveRecord(){
   const mode=$('#recMode').value,raw=$('#mCap').value,cap=+raw;
@@ -1612,7 +1642,10 @@ async function saveRecord(){
   }else{
     const d=$('#mDate').value,g=clean($('#mGate').value).toUpperCase(),i=clean($('#mIsp').value),v=clean($('#mVia').value),t=clean($('#mType').value).toUpperCase();
     if(!d||!g||!i||!t){toast('Fill in date, gate, ISP and service');return}
-    const rows=cloneRows(d),sec=placeRecord(rows,{g,i,v,t,c:cap});
+    const all=recRowsFor(),ci=canonical(byFreq(all.map(r=>r.i)),i),cv=v?canonical(byFreq(all.map(r=>r.v)),v):'';
+    const pick=$('#mSec').value,newName=clean($('#mSecNew').value);
+    if(pick==='__new'&&!newName){toast('Type the new section name');$('#mSecNew').focus();return}
+    const rows=cloneRows(d),sec=placeRecord(rows,{g,i:ci,v:cv,t,c:cap},pick==='__auto'?null:pick==='__new'?newName:pick);
     if(await guard(()=>saveDay(d,rows),'Record added to '+cleanSecName(sec)))closeSheets();
   }
 }
@@ -2049,6 +2082,9 @@ document.addEventListener('click',e=>{
   if(t.id==='scrim'){closeSheets();return}
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='mSec'){recSecUpdate();if(e.target.value==='__new')$('#mSecNew').focus()}
+  if(e.target.id==='mIsp'||e.target.id==='mVia'){const all=recRowsFor(),k=e.target.id==='mIsp'?'i':'v';e.target.value=canonical(byFreq(all.map(r=>r[k])),clean(e.target.value));recSuggest()}
+  if(e.target.id==='mType'||e.target.id==='mGate'){e.target.value=clean(e.target.value).toUpperCase();recSecUpdate()}
   const t=e.target,cb=t.closest('[data-isp-cb]');
   if(cb){cb.checked?F.isps.add(cb.dataset.ispCb):F.isps.delete(cb.dataset.ispCb);render();return}
   if(t.id==='dateFrom'||t.id==='dateTo'){
@@ -2068,7 +2104,7 @@ document.addEventListener('input',e=>{
   if(id==='recQ'){S.recQ=e.target.value;S.recLimit=60;renderTabs()}
   if(id==='chgQ'){S.chgQ=e.target.value;renderTabs()}
 });
-document.addEventListener('input',e=>{if(e.target.id==='accQ'){ACC.q=e.target.value;renderACC()}if(e.target.id in ADJ_BASE)adjNote(e.target.id)});
+document.addEventListener('input',e=>{if(['mIsp','mType','mDate'].includes(e.target.id))recSuggest(e.target.id==='mDate');if(e.target.id==='mGate'||e.target.id==='mVia')recSecUpdate();if(e.target.id==='accQ'){ACC.q=e.target.value;renderACC()}if(e.target.id in ADJ_BASE)adjNote(e.target.id)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.adjIn){e.preventDefault();adjApply(e.target.dataset.adjIn,'+');return}if(e.key==='Enter'&&!sheetOpen&&canWrite&&e.target.dataset&&e.target.dataset.accPort!=null&&e.target.tagName==='TR'){accOpenPort(+e.target.dataset.accPort);return}if(e.key==='Enter'&&!sheetOpen&&canWrite&&e.target.dataset&&e.target.dataset.zaEdit){zaOpenRec(e.target.dataset.zaEdit);return}if(e.key==='Escape'&&sheetOpen)closeSheets();else if(e.key==='Escape'&&BB.full)bbFull(false)});
 const drop=$('#drop');
 ['dragenter','dragover'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add('over')}));
@@ -2694,7 +2730,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-12-02.2';
+const APP_VERSION='2026-12-07.1';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
