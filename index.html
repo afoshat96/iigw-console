@@ -550,6 +550,8 @@ body{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
 .adj-row{display:grid;grid-template-columns:44px 1fr 44px;gap:6px}.adj-b{font-size:18px;font-weight:700;padding:0;min-height:40px}
 .adj-in{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--surface);color:var(--ink);font-family:var(--mono);min-width:0}
 .adj-note{font-size:12.5px;color:var(--ink-3)}.adj-note b{font-family:var(--mono);color:var(--ink)}.adj-note .up{color:var(--up);font-weight:600}.adj-note .dn{color:var(--down);font-weight:600}
+.btn.ml{display:inline-flex;align-items:center;gap:6px}
+.field textarea{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:14px;width:100%;resize:vertical}
 .btn.wa{display:inline-flex;align-items:center;gap:6px;color:#128C4A;border-color:color-mix(in srgb,#25D366 45%,transparent)}.btn.wa.primary{background:#25D366;color:#06301A;border-color:#25D366}
 .btn.danger{color:var(--down);border-color:color-mix(in srgb,var(--down) 40%,transparent)}
 .za-tbl tfoot td{font-weight:700;border-bottom:0}
@@ -692,6 +694,7 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
     </div>
     <div class="ctl-row">
       <button class="btn" id="exportBtn" type="button" hidden>Export Excel</button>
+      <button class="btn ml" id="mlBtn" type="button" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="flex:none"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6h18v12H3z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="m3 7 9 6 9-6"/></svg>Email</button>
       <button class="btn wa" id="waBtn" type="button" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="flex:none"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.1 5.1 0 0 0 1.1 2.7 11.7 11.7 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>WhatsApp</button>
       <button class="btn primary" id="openData" type="button" hidden>+ Add data</button>
     </div>
@@ -886,6 +889,19 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
     <label class="drop"><b>Choose the IGW-ACC workbook</b><span>One sheet per device: a title row with the device name, then Port, Port type, description and Note. “/” means the port is free; DOWN in Note marks the port down.</span><input type="file" id="accFile" accept=".xlsx,.xls"></label>
     <div id="accPending"></div>
   </div>
+</section>
+
+<section class="sheet" id="mlSheet" hidden role="dialog" aria-modal="true" aria-label="Send by email">
+  <div class="sh-head"><h2>Send by email</h2><button class="btn small" id="closeMl" type="button">Cancel</button></div>
+  <form class="sh-body" onsubmit="return false">
+    <p class="sub" style="margin:0">File: <b id="mlFile"></b></p>
+    <div class="field"><label for="mlTo">To (saved for next time)</label><input type="text" id="mlTo" inputmode="email" autocomplete="off" placeholder="name@itpc.gov.iq, name2@itpc.gov.iq"></div>
+    <div class="field"><label for="mlCc">CC (optional, saved)</label><input type="text" id="mlCc" inputmode="email" autocomplete="off"></div>
+    <div class="field"><label for="mlSubj">Subject</label><input type="text" id="mlSubj" autocomplete="off"></div>
+    <div class="field"><label for="mlBody">Message</label><textarea id="mlBody" rows="5"></textarea></div>
+    <p class="sub" style="margin:0">On a phone the share sheet opens with the file: choose your mail app and paste the addresses. On a computer the file downloads and a new email opens with everything filled in: attach the file and press Send.</p>
+  </form>
+  <div class="sh-foot"><span></span><button class="btn primary" id="mlSend" type="button">Prepare email</button></div>
 </section>
 
 <section class="sheet" id="waSheet" hidden role="dialog" aria-modal="true" aria-label="Send by WhatsApp">
@@ -1084,7 +1100,7 @@ function logoTile(name){
 function render(){
   $('#rangeVal').textContent=rangeText();
   const fc=filterCount();$('#fcount').hidden=!fc;$('#fcount').textContent=fc;
-  $('#exportBtn').hidden=!(dl&&DATES.length&&canWrite);$('#waBtn').hidden=!(dl&&DATES.length&&canWrite);
+  $('#exportBtn').hidden=!(dl&&DATES.length&&canWrite);$('#waBtn').hidden=!(dl&&DATES.length&&canWrite);$('#mlBtn').hidden=!(dl&&DATES.length&&canWrite);
   $('#openData').hidden=!canWrite;
   applyView();
   renderZaNav();
@@ -1408,8 +1424,9 @@ function actBtns(r){
   return `<button class="row-act" type="button" data-edit="${r.d}|${r.idx}">Edit</button> <button class="row-act" type="button" data-del="${r.d}|${r.idx}">Delete</button>`;
 }
 const billTag=r=>r.f?'<span class="bill free">Free</span>':'<span class="bill paid">Paid</span>';
+const ML_ICON='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="flex:none"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6h18v12H3z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="m3 7 9 6 9-6"/></svg>';
 const WA_ICON='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="flex:none"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.1 5.1 0 0 0 1.1 2.7 11.7 11.7 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>';
-function exportBtnHTML(){return dl&&canWrite?'<button class="btn small" id="exportBtn2" type="button">Export Excel</button><button class="btn small wa" id="waBtn2" type="button">'+WA_ICON+'WhatsApp</button>':''}
+function exportBtnHTML(){return dl&&canWrite?'<button class="btn small" id="exportBtn2" type="button">Export Excel</button><button class="btn small wa" id="waBtn2" type="button">'+WA_ICON+'WhatsApp</button><button class="btn small ml" id="mlBtn2" type="button">'+ML_ICON+'Email</button>':''}
 const ispFor=n=>S.ispF[n]||(S.ispF[n]={d:new Set(),g:new Set(),t:new Set()});
 function ispDetail(o,sel){
   const f=ispFor(o.i);
@@ -1806,7 +1823,9 @@ async function exportXlsx(wa){
     const ds=[...new Set(rows.map(r=>r.d))].sort();
     const tag=ds.length===1?ds[0]:ds[0]+'_to_'+ds[ds.length-1];
     const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fn=`ISPs_Total_QoS_${tag}.xlsx`;
-    if(wa){await waSend(fn,blob,'IIGW capacity · '+(ds.length===1?dfull(ds[0]):dlab(ds[0])+' to '+dlab(ds[ds.length-1])));return}
+    const ttl='IIGW capacity · '+(ds.length===1?dfull(ds[0]):dlab(ds[0])+' to '+dlab(ds[ds.length-1]));
+    if(wa==='mail'){const ld=ds[ds.length-1],tot=ld&&DAYS[ld]?(DAYS[ld].rows||DAYS[ld]).reduce((a,r)=>a+r.c,0):0;mailOpen(fn,blob,ttl,ld?`Total capacity on ${dfull(ld)}: ${fmtN(tot)} Mb/s.`:'');return}
+    if(wa){await waSend(fn,blob,ttl);return}
     await dl.save({filename:fn,data:blob});
     toast('Export ready');
   }catch(e){if(!e||e.code!=='declined')toast('Could not export the file here')}
@@ -1814,6 +1833,38 @@ async function exportXlsx(wa){
 
 /* Send by WhatsApp: share the Excel file itself through the system share sheet (pick WhatsApp there).
    wa.me links can only carry text, so where the browser cannot share files we download the file and open WhatsApp Web to attach it. */
+/* Email: recipients are kept in Firestore config/email ({to:[],cc:[]}, admins edit). The browser cannot send through the
+   ITPC mailbox itself, so: phone -> share sheet with the file (addresses copied); computer -> file downloads and a
+   mailto: compose opens with To/CC/Subject/body filled (Roundcube opens it if it is registered for mailto links). */
+const MAIL_DOC='config/email';let MAIL={to:[],cc:[]},MAIL_PENDING=null,unsubMail=null;
+const mailList=v=>[...new Set(String(v||'').split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
+function mailOpen(filename,blob,subject,line){
+  MAIL_PENDING={filename,blob,subject};openSheet('mlSheet');
+  $('#mlFile').textContent=filename;$('#mlTo').value=MAIL.to.join(', ');$('#mlCc').value=MAIL.cc.join(', ');$('#mlSubj').value=subject;
+  $('#mlBody').value=`Dear all,\n\nPlease find attached ${filename}.${line?'\n'+line:''}\n\nRegards`;
+  (MAIL.to.length?$('#mlSend'):$('#mlTo')).focus();
+}
+async function mailSend(){
+  const p=MAIL_PENDING;if(!p){closeSheets();return}
+  const to=mailList($('#mlTo').value),cc=mailList($('#mlCc').value),subject=$('#mlSubj').value.trim()||p.subject,body=$('#mlBody').value;
+  if(!to.length){toast('Add at least one email address in To');$('#mlTo').focus();return}
+  const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
+  let file=null;try{file=new File([p.blob],p.filename,{type:p.blob.type})}catch(_){}
+  /* the share sheet must open inside this tap, so it goes first; saving the recipients follows */
+  let shared=false;
+  if(mobile&&file&&navigator.canShare&&navigator.canShare({files:[file]})){
+    let copied=false;try{await navigator.clipboard.writeText(to.join(', '));copied=true}catch(_){}
+    try{await navigator.share({files:[file],title:subject,text:body});shared=copied?'copied':'nocopy'}catch(e){if(e&&e.name==='AbortError')return}
+  }
+  if(!shared){
+    await dl.save({filename:p.filename,data:p.blob});
+    const q=[cc.length?'cc='+encodeURIComponent(cc.join(',')):'','subject='+encodeURIComponent(subject),'body='+encodeURIComponent(body+'\n\n(Attach: '+p.filename+')')].filter(Boolean).join('&');
+    location.href='mailto:'+to.map(encodeURIComponent).join(',')+'?'+q;
+  }
+  if(canWrite&&(to.join()!==MAIL.to.join()||cc.join()!==MAIL.cc.join())){MAIL={to,cc};try{await db.doc(MAIL_DOC).set({to,cc,updatedAt:Date.now()})}catch(_){}}
+  MAIL_PENDING=null;closeSheets();
+  toast(shared==='copied'?'Addresses copied. Paste them in To.':shared?'Add the addresses in To: '+to.join(', '):'File downloaded. Attach '+p.filename+' to the email that opened.',6000);
+}
 let WA_PENDING=null;
 async function waSend(filename,blob,title){
   let file=null;try{file=new File([blob],filename,{type:blob.type})}catch(_){}
@@ -2064,6 +2115,9 @@ document.addEventListener('click',e=>{
   if(t.closest('#closeZa')){closeSheets();return}
   if(t.closest('#zaExport')){zaExport();return}
   if(t.closest('#zaWa')){zaExport(true);return}
+  if(t.closest('#zaMl')){zaExport('mail');return}
+  if(t.closest('#mlSend')){mailSend();return}
+  if(t.closest('#closeMl')){MAIL_PENDING=null;closeSheets();return}
   if(t.closest('#waShareNow')){waShareNow();return}
   if(t.closest('#closeWa')){closeSheets();return}
   if(t.closest('#zaCommit')){zaCommit();return}
@@ -2076,6 +2130,7 @@ document.addEventListener('click',e=>{
   if(t.closest('#closeData')){closeSheets();return}
   if(t.closest('#exportBtn')||t.closest('#exportBtn2')){exportXlsx();return}
   if(t.closest('#waBtn')||t.closest('#waBtn2')){exportXlsx(true);return}
+  if(t.closest('#mlBtn')||t.closest('#mlBtn2')){exportXlsx('mail');return}
   if(t.closest('#moreRec')){S.recLimit+=60;renderTabs();return}
   if(t.closest('#commit')){commit();return}
   if(t.closest('#cancelAdd')){pending=null;showMsg('');return}
@@ -2137,7 +2192,7 @@ const gb=v=>fmtN(v);
 const pct=(a,b)=>b?(a/b*100).toFixed(1)+'%':'0%';
 function renderZA(){
   const box=$('#zaBox');
-  const acts=canWrite?`<div class="za-acts">${ZA.dates.length?'<button class="btn" type="button" id="zaExport">Export '+MON[+zaDay().slice(5,7)-1]+' Excel</button><button class="btn wa" type="button" id="zaWa">'+WA_ICON+'WhatsApp</button>':''}${ZA.dates.length?'<button class="btn" type="button" id="zaNewDay">New day</button><button class="btn" type="button" id="zaNewRec">New record</button>':''}<button class="btn primary" type="button" id="zaAdd">+ Add Zain &amp; Asia data</button></div>`:'';
+  const acts=canWrite?`<div class="za-acts">${ZA.dates.length?'<button class="btn" type="button" id="zaExport">Export '+MON[+zaDay().slice(5,7)-1]+' Excel</button><button class="btn wa" type="button" id="zaWa">'+WA_ICON+'WhatsApp</button><button class="btn ml" type="button" id="zaMl">'+ML_ICON+'Email</button>':''}${ZA.dates.length?'<button class="btn" type="button" id="zaNewDay">New day</button><button class="btn" type="button" id="zaNewRec">New record</button>':''}<button class="btn primary" type="button" id="zaAdd">+ Add Zain &amp; Asia data</button></div>`:'';
   if(!ZA.dates.length){
     const msg=!db?'Live data is not available here.':!ZA.loaded?'Connecting to live data...':ZA.err?'Zain & Asia data is not shared with this account yet ('+ZA.err+').':canWrite?'No Zain & Asia data yet. Tap “+ Add Zain & Asia data” and choose the Excel file.':'No Zain & Asia data has been added yet.';
     box.innerHTML=`<div class="za-bar"><span></span>${acts}</div><div class="panel za-empty">${esc(msg)}</div>`;return;
@@ -2347,6 +2402,7 @@ async function zaExport(wa){
     wb.views=[{x:0,y:0,width:19420,height:10300,firstSheet:0,activeTab:days.length-1,visibility:'visible'}];
     const out=await wb.xlsx.writeBuffer();
     const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fn=`Zain & Asia - ${MN} ${Y}.xlsx`;
+    if(wa==='mail'){mailOpen(fn,blob,'Zain & Asia · '+MN+' '+Y,'');return}
     if(wa){await waSend(fn,blob,'Zain & Asia · '+MN+' '+Y);return}
     await dl.save({filename:fn,data:blob});
     toast('Export ready: '+MN+' '+Y+' · '+days.length+' day'+(days.length===1?'':'s'));
@@ -2609,6 +2665,7 @@ function stopData(){
   if(unsubZa){try{unsubZa()}catch(_){}unsubZa=null}
   if(unsubBb){try{unsubBb()}catch(_){}unsubBb=null}
   if(unsubAcc){try{unsubAcc()}catch(_){}unsubAcc=null}
+  if(unsubMail){try{unsubMail()}catch(_){}unsubMail=null}MAIL={to:[],cc:[]};
   ACC.devs={};ACC.loaded=false;ACC.err=null;ACC.sel=null;accRebuild();
   bbReset();
   ZA.days={};ZA.loaded=false;ZA.err=null;zaRebuild();
@@ -2621,6 +2678,7 @@ function startData(){
     const next={};snap.docs.forEach(d=>{const x=d.data();if(x&&Array.isArray(x.ports))next[d.id]={name:x.name||d.id,order:x.order,ports:x.ports}});
     ACC.devs=next;ACC.loaded=true;ACC.err=null;accRebuild();if(S.view==='bb'&&BB.tab==='acc')renderACC();
   },err=>{ACC.loaded=true;ACC.err=(err&&err.code)||'error';if(S.view==='bb')renderBBAll()});
+  unsubMail=db.doc(MAIL_DOC).onSnapshot(d=>{const x=d.exists?d.data():{};MAIL={to:Array.isArray(x.to)?x.to:[],cc:Array.isArray(x.cc)?x.cc:[]}},()=>{});
   if(canBackbone)unsubBb=db.doc(BB_DOC).onSnapshot(d=>{
     const x=d.exists?(d.data()||{}):{};BB.loaded=true;BB.err=null;
     const url=typeof x.url==='string'?x.url:'';if(url!==BB.url){BB.url=url;BB.reach=null;BB.frameUrl=null}
@@ -2730,7 +2788,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-12-07.1';
+const APP_VERSION='2026-12-08.1';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
