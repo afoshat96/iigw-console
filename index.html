@@ -894,11 +894,12 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
 <section class="sheet" id="mlSheet" hidden role="dialog" aria-modal="true" aria-label="Send by email">
   <div class="sh-head"><h2>Send by email</h2><button class="btn small" id="closeMl" type="button">Cancel</button></div>
   <form class="sh-body" onsubmit="return false">
-    <p class="sub" style="margin:0">File: <b id="mlFile"></b></p>
+    <p class="sub" style="margin:0">Attaching: <b id="mlFile"></b></p>
+    <label class="acc-chk" id="mlXtra" hidden><input type="checkbox" id="mlXtraChk" checked> Also attach <b id="mlXtraName"></b></label>
     <div class="field"><label for="mlTo">To (saved for next time)</label><input type="text" id="mlTo" inputmode="email" autocomplete="off" placeholder="name@itpc.gov.iq, name2@itpc.gov.iq"></div>
     <div class="field"><label for="mlCc">CC (optional, saved)</label><input type="text" id="mlCc" inputmode="email" autocomplete="off"></div>
     <div class="field"><label for="mlSubj">Subject</label><input type="text" id="mlSubj" autocomplete="off"></div>
-    <div class="field"><label for="mlBody">Message</label><textarea id="mlBody" rows="5"></textarea></div>
+    <div class="field"><label for="mlBody">Message (the greeting and your signature after "BR," are saved for next time)</label><textarea id="mlBody" rows="9"></textarea></div>
     <p class="sub" style="margin:0">On a phone the share sheet opens with the file: choose your mail app and paste the addresses. On a computer the file downloads and a new email opens with everything filled in: attach the file and press Send.</p>
   </form>
   <div class="sh-foot"><span></span><button class="btn primary" id="mlSend" type="button">Prepare email</button></div>
@@ -1824,7 +1825,7 @@ async function exportXlsx(wa){
     const tag=ds.length===1?ds[0]:ds[0]+'_to_'+ds[ds.length-1];
     const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fn=`ISPs_Total_QoS_${tag}.xlsx`;
     const ttl='IIGW capacity · '+(ds.length===1?dfull(ds[0]):dlab(ds[0])+' to '+dlab(ds[ds.length-1]));
-    if(wa==='mail'){const ld=ds[ds.length-1],tot=ld&&DAYS[ld]?(DAYS[ld].rows||DAYS[ld]).reduce((a,r)=>a+r.c,0):0;mailOpen(fn,blob,ttl,ld?`Total capacity on ${dfull(ld)}: ${fmtN(tot)} Mb/s.`:'');return}
+    if(wa==='mail'){const ld=ds[ds.length-1];let za=null;try{za=await zaExport('blob',ld.slice(0,7))}catch(_){}mailOpen([{fn,blob}],ld,za);return}
     if(wa){await waSend(fn,blob,ttl);return}
     await dl.save({filename:fn,data:blob});
     toast('Export ready');
@@ -1836,34 +1837,51 @@ async function exportXlsx(wa){
 /* Email: recipients are kept in Firestore config/email ({to:[],cc:[]}, admins edit). The browser cannot send through the
    ITPC mailbox itself, so: phone -> share sheet with the file (addresses copied); computer -> file downloads and a
    mailto: compose opens with To/CC/Subject/body filled (Roundcube opens it if it is registered for mailto links). */
-const MAIL_DOC='config/email';let MAIL={to:[],cc:[]},MAIL_PENDING=null,unsubMail=null;
+const MAIL_DOC='config/email';
+/* To/CC and the greeting are saved in config/email for everyone (admins edit); each person's signature is saved under
+   their own account. Nothing personal is kept in this public code. */
+const MAIL_DEF={to:[],cc:[],greet:'Dear all,'};
+let MAIL={...MAIL_DEF,sig:{}},MAIL_PENDING=null,unsubMail=null;
 const mailList=v=>[...new Set(String(v||'').split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
-function mailOpen(filename,blob,subject,line){
-  MAIL_PENDING={filename,blob,subject};openSheet('mlSheet');
-  $('#mlFile').textContent=filename;$('#mlTo').value=MAIL.to.join(', ');$('#mlCc').value=MAIL.cc.join(', ');$('#mlSubj').value=subject;
-  $('#mlBody').value=`Dear all,\n\nPlease find attached ${filename}.${line?'\n'+line:''}\n\nRegards`;
+const mailUid=()=>(auth&&auth.currentUser&&auth.currentUser.uid)||'';
+const mailSig=()=>MAIL.sig&&MAIL.sig[mailUid()]!=null?MAIL.sig[mailUid()]:'';
+const tillEnd=d=>{const [Y,M,D]=d.split('-').map(Number);return `${ordinal(D)} of ${MONL[M-1]} ${Y}`};
+/* files: [{fn,blob}], lastDay: the day the data runs to; extra: optional Zain & Asia file offered as a second attachment */
+function mailOpen(files,lastDay,extra){
+  MAIL_PENDING={files,extra};openSheet('mlSheet');
+  $('#mlTo').value=MAIL.to.join(', ');$('#mlCc').value=MAIL.cc.join(', ');
+  $('#mlSubj').value=`QoS through IGW till end of ${tillEnd(lastDay)}`;
+  $('#mlXtra').hidden=!extra;$('#mlXtraChk').checked=!!extra;if(extra)$('#mlXtraName').textContent=extra.fn;
+  $('#mlBody').value=`${MAIL.greet||'Dear all,'}\nPls find the attachments that contain all QoS through IGW till end of ${tillEnd(lastDay)}.\nBR,\n\n${mailSig()}`;
+  mailFiles();
   (MAIL.to.length?$('#mlSend'):$('#mlTo')).focus();
 }
+function mailFiles(){const p=MAIL_PENDING;if(!p)return [];const fs=p.files.concat(p.extra&&$('#mlXtraChk').checked?[p.extra]:[]);
+  $('#mlFile').textContent=fs.map(f=>f.fn).join('  +  ');
+  const b=$('#mlBody');b.value=b.value.replace(/Pls find the attachments? that/,'Pls find the attachment'+(fs.length>1?'s':'')+' that');return fs}
 async function mailSend(){
   const p=MAIL_PENDING;if(!p){closeSheets();return}
-  const to=mailList($('#mlTo').value),cc=mailList($('#mlCc').value),subject=$('#mlSubj').value.trim()||p.subject,body=$('#mlBody').value;
+  const fs=mailFiles(),to=mailList($('#mlTo').value),cc=mailList($('#mlCc').value),subject=$('#mlSubj').value.trim(),body=$('#mlBody').value;
   if(!to.length){toast('Add at least one email address in To');$('#mlTo').focus();return}
   const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
-  let file=null;try{file=new File([p.blob],p.filename,{type:p.blob.type})}catch(_){}
-  /* the share sheet must open inside this tap, so it goes first; saving the recipients follows */
+  let files=[];try{files=fs.map(f=>new File([f.blob],f.fn,{type:f.blob.type}))}catch(_){files=[]}
+  /* the share sheet must open inside this tap, so it goes first; saving the settings follows */
   let shared=false;
-  if(mobile&&file&&navigator.canShare&&navigator.canShare({files:[file]})){
-    let copied=false;try{await navigator.clipboard.writeText(to.join(', '));copied=true}catch(_){}
-    try{await navigator.share({files:[file],title:subject,text:body});shared=copied?'copied':'nocopy'}catch(e){if(e&&e.name==='AbortError')return}
+  if(mobile&&files.length&&navigator.canShare&&navigator.canShare({files})){
+    let copied=false;try{await navigator.clipboard.writeText(to.join(', ')+(cc.length?'\nCC: '+cc.join(', '):''));copied=true}catch(_){}
+    try{await navigator.share({files,title:subject,text:body});shared=copied?'copied':'nocopy'}catch(e){if(e&&e.name==='AbortError')return}
   }
   if(!shared){
-    await dl.save({filename:p.filename,data:p.blob});
-    const q=[cc.length?'cc='+encodeURIComponent(cc.join(',')):'','subject='+encodeURIComponent(subject),'body='+encodeURIComponent(body+'\n\n(Attach: '+p.filename+')')].filter(Boolean).join('&');
+    for(const f of fs)await dl.save({filename:f.fn,data:f.blob});
+    const q=[cc.length?'cc='+encodeURIComponent(cc.join(',')):'','subject='+encodeURIComponent(subject),'body='+encodeURIComponent(body)].filter(Boolean).join('&');
     location.href='mailto:'+to.map(encodeURIComponent).join(',')+'?'+q;
   }
-  if(canWrite&&(to.join()!==MAIL.to.join()||cc.join()!==MAIL.cc.join())){MAIL={to,cc};try{await db.doc(MAIL_DOC).set({to,cc,updatedAt:Date.now()})}catch(_){}}
+  /* remember: recipients and greeting for everyone (admins), the signature (text after "BR,") for this person */
+  const lines=body.split('\n'),greet=lines[0].trim(),bi=lines.findIndex(l=>/^\s*(BR|Best regards|Regards),?\s*$/i.test(l)),sig=bi>=0?lines.slice(bi+1).join('\n').trim():mailSig();
+  const next={to,cc,greet,sig:{...(MAIL.sig||{}),[mailUid()]:sig}};
+  if(canWrite&&JSON.stringify([next.to,next.cc,next.greet,next.sig])!==JSON.stringify([MAIL.to,MAIL.cc,MAIL.greet,MAIL.sig])){MAIL=next;try{await db.doc(MAIL_DOC).set({...next,updatedAt:Date.now()})}catch(_){}}
   MAIL_PENDING=null;closeSheets();
-  toast(shared==='copied'?'Addresses copied. Paste them in To.':shared?'Add the addresses in To: '+to.join(', '):'File downloaded. Attach '+p.filename+' to the email that opened.',6000);
+  toast(shared==='copied'?'Addresses copied. Paste them in To and CC.':shared?'Add the addresses in To: '+to.join(', '):'Downloaded '+fs.map(f=>f.fn).join(' and ')+'. Attach '+(fs.length>1?'them':'it')+' to the email that opened.',7000);
 }
 let WA_PENDING=null;
 async function waSend(filename,blob,title){
@@ -2137,6 +2155,7 @@ document.addEventListener('click',e=>{
   if(t.id==='scrim'){closeSheets();return}
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='mlXtraChk')mailFiles();
   if(e.target.id==='mSec'){recSecUpdate();if(e.target.value==='__new')$('#mSecNew').focus()}
   if(e.target.id==='mIsp'||e.target.id==='mVia'){const all=recRowsFor(),k=e.target.id==='mIsp'?'i':'v';e.target.value=canonical(byFreq(all.map(r=>r[k])),clean(e.target.value));recSuggest()}
   if(e.target.id==='mType'||e.target.id==='mGate'){e.target.value=clean(e.target.value).toUpperCase();recSecUpdate()}
@@ -2367,12 +2386,13 @@ async function zaDelRec(){
 function ordinal(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}
 const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
 /* Excel export in the same layout as the team's "Zain & Asia" workbook: one sheet per day of the month on screen */
-async function zaExport(wa){
+async function zaExport(wa,ymWant){
   if(!canWrite){toast('Only admins can export to Excel.');return}
   if(!ZA.dates.length)return;
   if(!window.ExcelJS){toast('The Excel library did not load. Check your connection.');return}
   try{
-    const cur=zaDay(),ym=cur.slice(0,7),days=ZA.dates.filter(x=>x.slice(0,7)===ym);
+    const cur=zaDay(),ym=ymWant||cur.slice(0,7),days=ZA.dates.filter(x=>x.slice(0,7)===ym);
+    if(!days.length)return null;
     const [Y,M]=ym.split('-').map(Number),MN=MONL[M-1];
     const wb=new ExcelJS.Workbook();
     const NAVY={type:'pattern',pattern:'solid',fgColor:{argb:'FF203864'},bgColor:{indexed:64}};
@@ -2402,7 +2422,8 @@ async function zaExport(wa){
     wb.views=[{x:0,y:0,width:19420,height:10300,firstSheet:0,activeTab:days.length-1,visibility:'visible'}];
     const out=await wb.xlsx.writeBuffer();
     const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fn=`Zain & Asia - ${MN} ${Y}.xlsx`;
-    if(wa==='mail'){mailOpen(fn,blob,'Zain & Asia · '+MN+' '+Y,'');return}
+    if(wa==='blob')return {fn,blob};
+    if(wa==='mail'){mailOpen([{fn,blob}],days[days.length-1],null);return}
     if(wa){await waSend(fn,blob,'Zain & Asia · '+MN+' '+Y);return}
     await dl.save({filename:fn,data:blob});
     toast('Export ready: '+MN+' '+Y+' · '+days.length+' day'+(days.length===1?'':'s'));
@@ -2665,7 +2686,7 @@ function stopData(){
   if(unsubZa){try{unsubZa()}catch(_){}unsubZa=null}
   if(unsubBb){try{unsubBb()}catch(_){}unsubBb=null}
   if(unsubAcc){try{unsubAcc()}catch(_){}unsubAcc=null}
-  if(unsubMail){try{unsubMail()}catch(_){}unsubMail=null}MAIL={to:[],cc:[]};
+  if(unsubMail){try{unsubMail()}catch(_){}unsubMail=null}MAIL={...MAIL_DEF,sig:{}};
   ACC.devs={};ACC.loaded=false;ACC.err=null;ACC.sel=null;accRebuild();
   bbReset();
   ZA.days={};ZA.loaded=false;ZA.err=null;zaRebuild();
@@ -2678,7 +2699,7 @@ function startData(){
     const next={};snap.docs.forEach(d=>{const x=d.data();if(x&&Array.isArray(x.ports))next[d.id]={name:x.name||d.id,order:x.order,ports:x.ports}});
     ACC.devs=next;ACC.loaded=true;ACC.err=null;accRebuild();if(S.view==='bb'&&BB.tab==='acc')renderACC();
   },err=>{ACC.loaded=true;ACC.err=(err&&err.code)||'error';if(S.view==='bb')renderBBAll()});
-  unsubMail=db.doc(MAIL_DOC).onSnapshot(d=>{const x=d.exists?d.data():{};MAIL={to:Array.isArray(x.to)?x.to:[],cc:Array.isArray(x.cc)?x.cc:[]}},()=>{});
+  unsubMail=db.doc(MAIL_DOC).onSnapshot(d=>{const x=d.exists?d.data():{};MAIL={to:Array.isArray(x.to)?x.to:[],cc:Array.isArray(x.cc)?x.cc:[],greet:typeof x.greet==='string'?x.greet:MAIL_DEF.greet,sig:x.sig&&typeof x.sig==='object'?x.sig:{}}},()=>{});
   if(canBackbone)unsubBb=db.doc(BB_DOC).onSnapshot(d=>{
     const x=d.exists?(d.data()||{}):{};BB.loaded=true;BB.err=null;
     const url=typeof x.url==='string'?x.url:'';if(url!==BB.url){BB.url=url;BB.reach=null;BB.frameUrl=null}
@@ -2788,7 +2809,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-12-08.1';
+const APP_VERSION='2026-12-08.2';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
