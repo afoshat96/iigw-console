@@ -637,6 +637,7 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
 .acc-chk{display:flex;gap:8px;align-items:center;font-size:14px;padding:6px 0}
 .acc-del{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line-2);padding-top:12px;margin-top:4px}.acc-del input{border:1px solid var(--line);border-radius:9px;padding:9px 10px;background:var(--surface);color:var(--ink)}
 @media (max-width:700px){.acc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.acc-devs{grid-template-columns:repeat(2,minmax(0,1fr))}.acc-tools input[type=search]{flex:1;min-width:0}}
+.ml-cp{float:right;padding:2px 10px;min-height:0;font-size:12px}
 </style>
 </head>
 <body>
@@ -896,13 +897,14 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
   <form class="sh-body" onsubmit="return false">
     <p class="sub" style="margin:0">Attaching: <b id="mlFile"></b></p>
     <label class="acc-chk" id="mlXtra" hidden><input type="checkbox" id="mlXtraChk" checked> Also attach <b id="mlXtraName"></b></label>
-    <div class="field"><label for="mlTo">To (saved for next time)</label><input type="text" id="mlTo" inputmode="email" autocomplete="off" placeholder="name@itpc.gov.iq, name2@itpc.gov.iq"></div>
-    <div class="field"><label for="mlCc">CC (optional, saved)</label><input type="text" id="mlCc" inputmode="email" autocomplete="off"></div>
-    <div class="field"><label for="mlSubj">Subject</label><input type="text" id="mlSubj" autocomplete="off"></div>
-    <div class="field"><label for="mlBody">Message (the greeting and your signature after "BR," are saved for next time)</label><textarea id="mlBody" rows="9"></textarea></div>
-    <p class="sub" style="margin:0">On a phone the share sheet opens with the file: choose your mail app and paste the addresses. On a computer the file downloads and a new email opens with everything filled in: attach the file and press Send.</p>
+    <div class="field"><label for="mlTo">To (saved for next time) <button class="btn small ml-cp" data-cp="mlTo" type="button">Copy</button></label><input type="text" id="mlTo" inputmode="email" autocomplete="off" placeholder="name@itpc.gov.iq, name2@itpc.gov.iq"></div>
+    <div class="field"><label for="mlCc">CC (optional, saved) <button class="btn small ml-cp" data-cp="mlCc" type="button">Copy</button></label><input type="text" id="mlCc" inputmode="email" autocomplete="off"></div>
+    <div class="field"><label for="mlSubj">Subject <button class="btn small ml-cp" data-cp="mlSubj" type="button">Copy</button></label><input type="text" id="mlSubj" autocomplete="off"></div>
+    <div class="field"><label for="mlBody">Message (the greeting and your signature after "BR," are saved for next time) <button class="btn small ml-cp" data-cp="mlBody" type="button">Copy</button></label><textarea id="mlBody" rows="9"></textarea></div>
+    <div class="field"><label for="mlWeb">Webmail address (saved)</label><input type="url" id="mlWeb" inputmode="url" autocomplete="off" placeholder="https://mail.itpc.gov.iq:2096/"></div>
+    <p class="sub" style="margin:0"><b>Webmail:</b> 1) tap <b>Download files</b>, 2) tap <b>Open webmail</b> and start a new email, 3) come back here and use <b>Copy</b> on each field to paste it there, then attach the files from Downloads.</p>
   </form>
-  <div class="sh-foot"><span></span><button class="btn primary" id="mlSend" type="button">Prepare email</button></div>
+  <div class="sh-foot"><button class="btn small" id="mlSend" type="button">Mail app</button><span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" id="mlDl" type="button">Download files</button><button class="btn primary" id="mlWebGo" type="button">Open webmail</button></span></div>
 </section>
 
 <section class="sheet" id="waSheet" hidden role="dialog" aria-modal="true" aria-label="Send by WhatsApp">
@@ -1840,7 +1842,7 @@ async function exportXlsx(wa){
 const MAIL_DOC='config/email';
 /* To/CC and the greeting are saved in config/email for everyone (admins edit); each person's signature is saved under
    their own account. Nothing personal is kept in this public code. */
-const MAIL_DEF={to:[],cc:[],greet:'Dear all,'};
+const MAIL_DEF={to:[],cc:[],greet:'Dear all,',web:'https://mail.itpc.gov.iq:2096/'};
 let MAIL={...MAIL_DEF,sig:{}},MAIL_PENDING=null,unsubMail=null;
 const mailList=v=>[...new Set(String(v||'').split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
 const mailUid=()=>(auth&&auth.currentUser&&auth.currentUser.uid)||'';
@@ -1849,16 +1851,41 @@ const tillEnd=d=>{const [Y,M,D]=d.split('-').map(Number);return `${ordinal(D)} o
 /* files: [{fn,blob}], lastDay: the day the data runs to; extra: optional Zain & Asia file offered as a second attachment */
 function mailOpen(files,lastDay,extra){
   MAIL_PENDING={files,extra};openSheet('mlSheet');
-  $('#mlTo').value=MAIL.to.join(', ');$('#mlCc').value=MAIL.cc.join(', ');
+  $('#mlTo').value=MAIL.to.join(', ');$('#mlCc').value=MAIL.cc.join(', ');$('#mlWeb').value=MAIL.web||MAIL_DEF.web;
   $('#mlSubj').value=`QoS through IGW till end of ${tillEnd(lastDay)}`;
   $('#mlXtra').hidden=!extra;$('#mlXtraChk').checked=!!extra;if(extra)$('#mlXtraName').textContent=extra.fn;
   $('#mlBody').value=`${MAIL.greet||'Dear all,'}\nPls find the attachments that contain all QoS through IGW till end of ${tillEnd(lastDay)}.\nBR,\n\n${mailSig()}`;
-  mailFiles();
-  (MAIL.to.length?$('#mlSend'):$('#mlTo')).focus();
+  mailFiles();$('#mlDl').textContent='Download files';
+  (MAIL.to.length?$('#mlDl'):$('#mlTo')).focus();
 }
 function mailFiles(){const p=MAIL_PENDING;if(!p)return [];const fs=p.files.concat(p.extra&&$('#mlXtraChk').checked?[p.extra]:[]);
   $('#mlFile').textContent=fs.map(f=>f.fn).join('  +  ');
   const b=$('#mlBody');b.value=b.value.replace(/Pls find the attachments? that/,'Pls find the attachment'+(fs.length>1?'s':'')+' that');return fs}
+/* remember: recipients, greeting and webmail address for everyone (admins), the signature (text after "BR,") for this person */
+async function mailRemember(){
+  const to=mailList($('#mlTo').value),cc=mailList($('#mlCc').value),body=$('#mlBody').value,web=$('#mlWeb').value.trim()||MAIL_DEF.web;
+  const lines=body.split('\n'),greet=lines[0].trim(),bi=lines.findIndex(l=>/^\s*(BR|Best regards|Regards),?\s*$/i.test(l)),sig=bi>=0?lines.slice(bi+1).join('\n').trim():mailSig();
+  const next={to,cc,greet,web,sig:{...(MAIL.sig||{}),[mailUid()]:sig}};
+  if(canWrite&&to.length&&JSON.stringify([next.to,next.cc,next.greet,next.web,next.sig])!==JSON.stringify([MAIL.to,MAIL.cc,MAIL.greet,MAIL.web,MAIL.sig])){MAIL=next;try{await db.doc(MAIL_DOC).set({...next,updatedAt:Date.now()})}catch(_){}}
+}
+/* Webmail (Roundcube in the browser): files go to Downloads, the webmail opens in a new tab, and each field has its own Copy button */
+async function mailDownload(){
+  const fs=mailFiles();if(!fs.length)return;
+  for(const f of fs){await dl.save({filename:f.fn,data:f.blob});await new Promise(r=>setTimeout(r,400))}
+  $('#mlDl').textContent='Downloaded ✓';
+  toast('Saved '+fs.map(f=>f.fn).join(' and ')+' to Downloads',5000);
+  mailRemember();
+}
+function mailWebmail(){
+  let u=$('#mlWeb').value.trim()||MAIL_DEF.web;if(!/^https?:\/\//i.test(u))u='https://'+u;
+  const w=window.open(u,'_blank','noopener');if(!w)location.href=u;
+  mailRemember();
+}
+async function mailCopy(id,btn){
+  const v=$('#'+id).value;
+  try{await navigator.clipboard.writeText(v)}catch(_){const el=$('#'+id);el.focus();el.select();try{document.execCommand('copy')}catch(__){}}
+  const t=btn.textContent;btn.textContent='Copied ✓';setTimeout(()=>{btn.textContent=t},1500);
+}
 async function mailSend(){
   const p=MAIL_PENDING;if(!p){closeSheets();return}
   const fs=mailFiles(),to=mailList($('#mlTo').value),cc=mailList($('#mlCc').value),subject=$('#mlSubj').value.trim(),body=$('#mlBody').value;
@@ -1876,10 +1903,7 @@ async function mailSend(){
     const q=[cc.length?'cc='+encodeURIComponent(cc.join(',')):'','subject='+encodeURIComponent(subject),'body='+encodeURIComponent(body)].filter(Boolean).join('&');
     location.href='mailto:'+to.map(encodeURIComponent).join(',')+'?'+q;
   }
-  /* remember: recipients and greeting for everyone (admins), the signature (text after "BR,") for this person */
-  const lines=body.split('\n'),greet=lines[0].trim(),bi=lines.findIndex(l=>/^\s*(BR|Best regards|Regards),?\s*$/i.test(l)),sig=bi>=0?lines.slice(bi+1).join('\n').trim():mailSig();
-  const next={to,cc,greet,sig:{...(MAIL.sig||{}),[mailUid()]:sig}};
-  if(canWrite&&JSON.stringify([next.to,next.cc,next.greet,next.sig])!==JSON.stringify([MAIL.to,MAIL.cc,MAIL.greet,MAIL.sig])){MAIL=next;try{await db.doc(MAIL_DOC).set({...next,updatedAt:Date.now()})}catch(_){}}
+  await mailRemember();
   MAIL_PENDING=null;closeSheets();
   toast(shared==='copied'?'Addresses copied. Paste them in To and CC.':shared?'Add the addresses in To: '+to.join(', '):'Downloaded '+fs.map(f=>f.fn).join(' and ')+'. Attach '+(fs.length>1?'them':'it')+' to the email that opened.',7000);
 }
@@ -2135,6 +2159,9 @@ document.addEventListener('click',e=>{
   if(t.closest('#zaWa')){zaExport(true);return}
   if(t.closest('#zaMl')){zaExport('mail');return}
   if(t.closest('#mlSend')){mailSend();return}
+  if(t.closest('#mlDl')){mailDownload();return}
+  if(t.closest('#mlWebGo')){mailWebmail();return}
+  {const c=t.closest('.ml-cp');if(c){e.preventDefault();mailCopy(c.dataset.cp,c);return}}
   if(t.closest('#closeMl')){MAIL_PENDING=null;closeSheets();return}
   if(t.closest('#waShareNow')){waShareNow();return}
   if(t.closest('#closeWa')){closeSheets();return}
@@ -2699,7 +2726,7 @@ function startData(){
     const next={};snap.docs.forEach(d=>{const x=d.data();if(x&&Array.isArray(x.ports))next[d.id]={name:x.name||d.id,order:x.order,ports:x.ports}});
     ACC.devs=next;ACC.loaded=true;ACC.err=null;accRebuild();if(S.view==='bb'&&BB.tab==='acc')renderACC();
   },err=>{ACC.loaded=true;ACC.err=(err&&err.code)||'error';if(S.view==='bb')renderBBAll()});
-  unsubMail=db.doc(MAIL_DOC).onSnapshot(d=>{const x=d.exists?d.data():{};MAIL={to:Array.isArray(x.to)?x.to:[],cc:Array.isArray(x.cc)?x.cc:[],greet:typeof x.greet==='string'?x.greet:MAIL_DEF.greet,sig:x.sig&&typeof x.sig==='object'?x.sig:{}}},()=>{});
+  unsubMail=db.doc(MAIL_DOC).onSnapshot(d=>{const x=d.exists?d.data():{};MAIL={to:Array.isArray(x.to)?x.to:[],cc:Array.isArray(x.cc)?x.cc:[],greet:typeof x.greet==='string'?x.greet:MAIL_DEF.greet,web:typeof x.web==='string'&&x.web?x.web:MAIL_DEF.web,sig:x.sig&&typeof x.sig==='object'?x.sig:{}}},()=>{});
   if(canBackbone)unsubBb=db.doc(BB_DOC).onSnapshot(d=>{
     const x=d.exists?(d.data()||{}):{};BB.loaded=true;BB.err=null;
     const url=typeof x.url==='string'?x.url:'';if(url!==BB.url){BB.url=url;BB.reach=null;BB.frameUrl=null}
@@ -2809,7 +2836,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-12-08.2';
+const APP_VERSION='2026-12-08.3';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
