@@ -15,7 +15,7 @@
  *     stale-while-revalidate: instant from cache, refreshed in the background.
  *   - Firebase data, sign-in and Google APIs are never cached or touched here.
  */
-const VERSION = '2026-12-08.3';
+const VERSION = '2026-12-09.1';
 const APP_CACHE = 'iigw-app-' + VERSION;
 const CDN_CACHE = 'iigw-cdn-v1';
 

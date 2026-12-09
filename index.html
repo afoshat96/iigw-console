@@ -638,6 +638,7 @@ a.btn{text-decoration:none;color:var(--ink)}a.btn.primary{color:var(--on-accent)
 .acc-del{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line-2);padding-top:12px;margin-top:4px}.acc-del input{border:1px solid var(--line);border-radius:9px;padding:9px 10px;background:var(--surface);color:var(--ink)}
 @media (max-width:700px){.acc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.acc-devs{grid-template-columns:repeat(2,minmax(0,1fr))}.acc-tools input[type=search]{flex:1;min-width:0}}
 .ml-cp{float:right;padding:2px 10px;min-height:0;font-size:12px}
+.chg-per{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:14px}.chg-per .field{margin:0;min-width:140px;flex:1 1 140px}.chg-per .seg{flex:1 1 100%}
 </style>
 </head>
 <body>
@@ -1035,7 +1036,7 @@ const dfull=d=>{const p=d.split('-');return +p[2]+' '+MON[+p[1]-1]+' '+p[0]};
 let db=null,user=null,dl=null,canWrite=false,canBackbone=false,loaded=false,loadTimer=null;
 let DAYS={},R=[],byDate={},DATES=[];
 const F={from:null,to:null,gates:new Set(),types:new Set(),isps:new Set(),vias:new Set(),bill:null,search:''};
-const S={view:'overview',tab:'isp',sort:{rec:{k:'cap',dir:-1},chg:{k:'abs',dir:-1}},ispSort:'cap',open:new Set(),ispF:{},recLimit:60,recQ:'',chgQ:'',param:'total',period:'all',focus:null};
+const S={view:'overview',tab:'isp',sort:{rec:{k:'cap',dir:-1},chg:{k:'abs',dir:-1}},ispSort:'cap',open:new Set(),ispF:{},recLimit:60,recQ:'',chgQ:'',chgFrom:null,chgTo:null,param:'total',period:'all',focus:null};
 let rangeClick=0,chartCtx=null,pending=null,syncedAt=null,sheetOpen=null;
 
 function rebuild(){
@@ -1117,6 +1118,26 @@ function render(){
 }
 /* the day a "changes" view compares: the selected day, or the latest day */
 function chgDay(){return single()?F.from:DATES[DATES.length-1]}
+/* Day changes period: compare any two loaded days. Empty "From" = the day before "To". */
+function snapDay(v){if(!v||!DATES.length)return null;let r=null;for(const d of DATES){if(d<=v)r=d;else break}return r||DATES[0]}
+function chgPair(){
+  const to=S.chgTo&&byDate[S.chgTo]?S.chgTo:chgDay(),i=DATES.indexOf(to);
+  const from=S.chgFrom&&byDate[S.chgFrom]&&S.chgFrom<to?S.chgFrom:(i>0?DATES[i-1]:null);
+  return {from,to,step:!!from&&DATES.indexOf(from)===i-1};
+}
+function chgQuick(k){
+  const {to}=chgPair();if(!to)return;const [Y,M,D]=to.split('-').map(Number),iso=t=>new Date(t).toISOString().slice(0,10);
+  let f=null;
+  if(k==='7')f=iso(Date.UTC(Y,M-1,D-7));else if(k==='30')f=iso(Date.UTC(Y,M-1,D-30));
+  else if(k==='month')f=iso(Date.UTC(Y,M-1,0));else if(k==='year')f=iso(Date.UTC(Y-1,11,31));
+  S.chgFrom=f?snapDay(f):null;if(S.chgFrom&&S.chgFrom>=to)S.chgFrom=null;S.chgQk=k;renderTabs();
+}
+function chgPeriodBar(from,to){
+  const q=[['day','Day before'],['7','1 week'],['30','30 days'],['month','This month'],['year','This year']];
+  return `<div class="chg-per"><div class="field"><label for="chgFrom">From</label><input type="date" id="chgFrom" min="${DATES[0]}" max="${DATES[DATES.length-1]}" value="${from||''}"></div>
+    <div class="field"><label for="chgTo">To</label><input type="date" id="chgTo" min="${DATES[0]}" max="${DATES[DATES.length-1]}" value="${to}"></div>
+    <div class="seg" role="group" aria-label="Quick periods">${q.map(([k,l])=>`<button class="seg-btn" type="button" data-chgqk="${k}" aria-pressed="${(S.chgQk||'day')===k}">${l}</button>`).join('')}</div></div>`;
+}
 function changesFor(d,p){
   const key=r=>[r.g,r.s,r.i,r.v,r.t].join('\u0001'),a=new Map(),b=new Map();
   for(const r of byDate[p]||[])if(match(r,['date'])){const k=key(r);a.set(k,{r,c:(a.get(k)?a.get(k).c:0)+r.c})}
@@ -1488,21 +1509,23 @@ function tabRec(){
   if(!rows.length)h+='<div class="empty-msg">No records match.</div>';
   return h;
 }
-function chgStrip(cur){
-  /* one card per day (last 30) with the net change from the day before it */
+function chgStrip(cur,from,step){
+  /* one card per day with the net change from the day before it: the days in the chosen period, or 30 days around the chosen day */
   const tm=new Map();for(const r of R)if(match(r,['date']))tm.set(r.d,(tm.get(r.d)||0)+r.c);
-  const items=[];for(let i=Math.max(1,DATES.length-30);i<DATES.length;i++){const d=DATES[i],p=DATES[i-1];items.push({d,p,net:(tm.get(d)||0)-(tm.get(p)||0),n:changesFor(d,p).length})}
+  const ci=DATES.indexOf(cur);let a,b;
+  if(from&&!step){a=DATES.indexOf(from)+1;b=ci}else{b=Math.min(DATES.length-1,ci+10);a=Math.max(1,b-29)}
+  const items=[];for(let i=Math.max(1,a);i<=b;i++){const d=DATES[i],p=DATES[i-1];items.push({d,p,net:(tm.get(d)||0)-(tm.get(p)||0),n:changesFor(d,p).length})}
   if(!items.length)return '';
   const mx=Math.max(1,...items.map(x=>Math.abs(x.net)));
-  return `<div class="phead" style="margin-bottom:8px"><div><h2>Net change per day</h2><div class="sub">Tap a day to compare it with the day before</div></div></div><div class="daystrip" id="dayStrip">`+items.map(x=>{const h=x.net?Math.max(3,Math.abs(x.net)/mx*30):0,c=x.net>0?'up':x.net<0?'dn':'flat';
+  return `<div class="phead" style="margin-bottom:8px"><div><h2>Net change per day</h2><div class="sub">${from&&!step?'Each day in the period · ':''}Tap a day to compare it with the day before</div></div></div><div class="daystrip" id="dayStrip">`+items.map(x=>{const h=x.net?Math.max(3,Math.abs(x.net)/mx*30):0,c=x.net>0?'up':x.net<0?'dn':'flat';
     return `<button class="dstrip" type="button" data-chgday="${x.d}" aria-pressed="${x.d===cur}" aria-label="${dfull(x.d)}, net ${sgn(x.net)} Mb/s, ${x.n} changes"><span class="net ${c}">${sgn(x.net)}</span><span class="col"><span>${x.net>0?`<i class="up" style="height:${h.toFixed(0)}px"></i>`:''}</span><span>${x.net<0?`<i class="dn" style="height:${h.toFixed(0)}px"></i>`:''}</span></span><span class="dd">${dlab(x.d)}</span><span class="nn">${x.n} change${x.n===1?'':'s'}</span></button>`}).join('')+'</div>';
 }
 function tabChg(){
-  const d=chgDay(),i=DATES.indexOf(d),p=i>0?DATES[i-1]:null;
-  let h=chgStrip(d);
+  const pr=chgPair(),d=pr.to,p=pr.from,dlab=dfull;
+  let h=chgPeriodBar(p,d)+chgStrip(d,p,pr.step);
   if(DATES.length>1&&DATES.some((x,j)=>j&&(Date.parse(x)-Date.parse(DATES[j-1]))/864e5>1.5))h+='<div class="sub" style="margin-top:4px">Where a day has no file, the next day is compared with the last day before the gap.</div>';
   if(!p)return h+'<div class="empty-msg">This is the earliest day loaded, so there is nothing to compare with.</div>';
-  let out=changesFor(d,p);
+  let out=changesFor(d,p);if(!pr.step)h+=`<div class="sub" style="margin-top:8px">Comparing <b>${dfull(p)}</b> with <b>${dfull(d)}</b> (${DATES.indexOf(d)-DATES.indexOf(p)} loaded days apart).</div>`;
   const all=out.slice(),net=all.reduce((x,o)=>x+o.df,0),tot=sum((byDate[p]||[]).filter(r=>match(r,['date']))),cnt=s=>all.filter(o=>o.st===s).length;
   const upV=all.filter(o=>o.st==='up').reduce((x,o)=>x+o.df,0),dnV=all.filter(o=>o.st==='down').reduce((x,o)=>x+o.df,0);
   h+=`<div class="chg-sum"><div><div class="k">Net change · ${dlab(p)} → ${dlab(d)}</div><div class="v ${net>0?'up':net<0?'dn':''}" style="${net>0?'color:#4ADE9B':net<0?'color:#FF9B6B':''}">${sgn(net)}</div><div class="s">Mb/s · ${tot?(net>=0?'+':'−')+(Math.abs(net)/tot*100).toFixed(3)+'%':'–'} of total</div></div>
@@ -2054,7 +2077,8 @@ document.addEventListener('click',e=>{
   const t=e.target;let el;
   if(el=t.closest('[data-view]')){setView(el.dataset.view);return}
   if(t.closest('#navImport')){openSheet('dataSheet');return}
-  if(el=t.closest('[data-chgday]')){const d=el.dataset.chgday;F.from=F.to=d;rangeClick=0;S.focus=d;render();return}
+  if(el=t.closest('[data-chgday]')){const d=el.dataset.chgday;F.from=F.to=d;rangeClick=0;S.focus=d;S.chgTo=d;S.chgFrom=null;S.chgQk='day';render();return}
+  if(el=t.closest('[data-chgqk]')){chgQuick(el.dataset.chgqk);return}
   if(el=t.closest('[data-trend-param]')){S.param=el.dataset.trendParam;renderTrend();return}
   if(el=t.closest('[data-trend-period]')){S.period=el.dataset.trendPeriod;renderTrend();return}
   if(el=t.closest('[data-bar]')){const d=el.dataset.bar;setRange(d,d);return}
@@ -2182,6 +2206,8 @@ document.addEventListener('click',e=>{
   if(t.id==='scrim'){closeSheets();return}
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='chgTo'&&e.target.value){S.chgTo=snapDay(e.target.value);F.from=F.to=S.chgTo;rangeClick=0;S.focus=S.chgTo;render();if(S.chgQk&&S.chgQk!=='custom')chgQuick(S.chgQk);else{if(S.chgFrom&&S.chgFrom>=S.chgTo)S.chgFrom=null;renderTabs()}}
+  if(e.target.id==='chgFrom'){S.chgFrom=e.target.value?snapDay(e.target.value):null;S.chgQk=S.chgFrom?'custom':'day';const to=chgPair().to;if(S.chgFrom&&S.chgFrom>=to){S.chgFrom=null;S.chgQk='day';toast('From must be before To')}renderTabs()}
   if(e.target.id==='mlXtraChk')mailFiles();
   if(e.target.id==='mSec'){recSecUpdate();if(e.target.value==='__new')$('#mSecNew').focus()}
   if(e.target.id==='mIsp'||e.target.id==='mVia'){const all=recRowsFor(),k=e.target.id==='mIsp'?'i':'v';e.target.value=canonical(byFreq(all.map(r=>r[k])),clean(e.target.value));recSuggest()}
@@ -2836,7 +2862,7 @@ start();
 
 /* ---- PWA: install + keep every open copy on the latest version ----
    APP_VERSION must match VERSION in sw.js; change both on every deploy. */
-const APP_VERSION='2026-12-08.3';
+const APP_VERSION='2026-12-09.1';
 $('#appVer').textContent='Version '+APP_VERSION;
 (function pwa(){
   if(!('serviceWorker' in navigator))return;
